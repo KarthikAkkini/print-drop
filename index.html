@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Print drop</title>
+<meta name="description" content="Turn your photos into 3D instant prints that fly, flip and peel, then save a vertical video with sound.">
+<meta property="og:title" content="Print drop">
+<meta property="og:description" content="Turn your photos into 3D instant prints, then save a video.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300..600&family=Reenie+Beanie&family=Anton&family=Playfair+Display:ital,wght@1,500&display=swap">
+<style>
+/* The stage fills the screen and the backdrop takes its colour from the photo in front */
+@property --bg{syntax:'<color>';inherits:true;initial-value:#cfd8dc}
+:root{--ink:#121212;--inv:#fff;--soft:#12121222;--glass:#ffffff40;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#cfd8dc;color:var(--ink);font:400 15px/1.35 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:0;background:none;padding:0;cursor:pointer;white-space:nowrap}
+button:disabled{opacity:.3;cursor:default}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:fixed;inset:0;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#stage:active{cursor:grabbing}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+header{position:fixed;z-index:2;top:0;left:0;right:0;height:64px;padding:0 16px;border-bottom:1px solid var(--soft);display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+header>*{pointer-events:auto}
+h1{margin:0;font-size:20px;font-weight:300;letter-spacing:-.02em}
+#mode{display:flex;gap:18px}
+#mode button{font-size:15px;opacity:.6;position:relative}
+#mode [aria-pressed=true]{opacity:1}
+#mode button::after,#tabs button::after{content:"";position:absolute;left:0;bottom:7px;width:14px;height:3px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .2s cubic-bezier(.2,1,.3,1)}#mode [aria-pressed=true]::after,#tabs [aria-selected=true]::after{transform:none}
+#own{height:64px;display:flex;flex-direction:column;justify-content:center}#own h1{line-height:22px}#by{height:30px;margin-bottom:-6px;display:flex;align-items:center;gap:5px;font-size:14px;line-height:18px;color:var(--ink);text-decoration:none;white-space:nowrap}#by svg{width:18px;height:18px;flex:none}#by:hover{text-decoration:underline}
+#snd{width:44px;margin-right:-11px;display:grid;place-items:center}
+#msg{position:fixed;top:74px;left:16px;right:16px;margin:0;text-align:center;font-size:14px;pointer-events:none}
+@media(max-width:699px){header{height:92px;flex-wrap:wrap;align-content:flex-start}#own{height:48px;flex-direction:row;align-items:center;gap:14px}#by{margin:0;height:44px}#mode{order:3;width:100%;justify-content:space-between}#msg{top:100px}}
+</style>
+<div id="stage" aria-label="Prints. Drag up or down to move through them."></div>
+<header><div id="own"><h1>Print drop</h1><a id="by" href="https://www.instagram.com/karthik_akkini/" target="_blank" rel="noopener" aria-label="Karthik_akkini on Instagram"><svg viewBox="0 0 24 24"><rect x="3.500" y="3.500" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M16.900 7.100h.01"/></svg>Karthik_akkini</a></div><div id="mode" role="group" aria-label="Motion"></div>
+<button id="snd" aria-pressed="false" aria-label="Paper sounds"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path id="wave" d="M16 9l5 6M21 9l-5 6"/></svg></button></header>
+<span id="hint" class="off">Drag up or down</span>
+<p id="msg" role="status">Loading photos</p>
+
+<style>
+#dock{position:fixed;left:0;right:0;bottom:0;display:flex;flex-direction:column;background:var(--bg);border-top:1px solid var(--soft);padding-bottom:env(safe-area-inset-bottom,0)}
+#dial{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;margin:0}
+body:has(#dial:focus-visible) #stage::after{content:"";position:absolute;inset:98px 6px 6px;outline:2px solid var(--ink)}
+#hint{position:fixed;z-index:1;right:12px;font-size:14px;line-height:1;padding:7px 9px;background:var(--ink);color:var(--inv);pointer-events:none;transition:opacity .3s;border-radius:2px}#hint.off{opacity:0}
+#panes h2{display:none}
+#tabs{order:3;display:flex;justify-content:space-between;padding:0 16px;border-top:1px solid var(--soft);overflow-x:auto;scrollbar-width:none}
+#tabs button{opacity:.6;position:relative;min-height:48px}#tabs [aria-selected=true]{opacity:1}#tabs button::after{bottom:9px}
+.pane.off{display:none}
+.pane{height:92px;position:relative;display:flex;align-items:center;gap:10px;padding:0 16px;overflow-x:auto;scrollbar-width:none;justify-content:safe center}
+.th{flex:none;width:58px;font-size:13px;line-height:1.1;text-align:center;display:grid;gap:4px;justify-items:center}
+.th canvas,.th i{width:46px;height:54px;display:block;border-radius:2px;box-shadow:0 1px 5px #0003;transition:transform .25s cubic-bezier(.2,1.6,.4,1)}
+.th[aria-pressed=true] canvas,.th[aria-pressed=true] i{transform:translateY(-4px)}
+#pFilm canvas{box-sizing:border-box;border:4px solid var(--card,#f6f3ec);border-bottom-width:12px}#pPrint .th i{border:4px solid #0000;border-bottom-width:12px;background-clip:border-box;box-shadow:0 1px 5px #0003,inset 0 0 0 40px #0002}
+#row{display:flex;align-items:center;gap:10px;padding:0 0 0 16px;border-bottom:1px solid var(--soft)}
+#strip{position:relative;flex:1;height:72px;overflow:hidden;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-mask:linear-gradient(90deg,#0000,#000 14% 86%,#0000);mask:linear-gradient(90deg,#0000,#000 14% 86%,#0000)}#strip:active{cursor:grabbing}
+#reel{position:absolute;left:50%;top:9px;display:flex;gap:6px;will-change:transform}#reel canvas{width:46px;height:54px;flex:none;border-radius:2px;display:block;object-fit:cover}
+#strip::after{content:"";position:absolute;left:50%;top:5px;width:54px;height:62px;margin-left:-27px;box-sizing:border-box;border:2px solid var(--ink);border-radius:4px;pointer-events:none}
+#add{flex:none;height:54px;padding:0 14px 0 11px;gap:7px;background:var(--ink);color:var(--inv);border-radius:3px}
+.th [aria-pressed=true],.th[aria-pressed=true]{font-weight:600}
+.own{position:relative;order:-1;cursor:pointer}#pBackdrop>:first-child{order:-2}.own i{display:grid;place-items:center;background:center/cover}.own input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0}.own:has(:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+.pic header::before{content:"";position:absolute;z-index:-1;inset:0 0 auto;height:84px;background:linear-gradient(var(--bg) 62%,#0000);pointer-events:none}
+.th[aria-pressed=true]::after{content:"";width:14px;height:3px;background:var(--ink);margin-bottom:-7px}
+.txt{flex:1;height:44px;border:0;border-bottom:1.5px solid var(--ink);background:none;border-radius:0;font-size:16px;padding:0}
+.txt::placeholder{color:inherit;opacity:.65}
+#cap{font:27px/1 "Reenie Beanie",cursive}
+.ic{flex:none;width:44px;height:44px;display:grid;place-items:center}
+#sug{align-content:center;min-height:44px}#sug[disabled]{opacity:.45}.txt{min-width:0}
+#dialB{opacity:.45}#dialB[aria-pressed=true]{opacity:1;box-shadow:inset 0 -2px var(--ink)}
+#pace{flex:1;min-width:0;height:44px;accent-color:var(--ink);margin:0}
+#acts{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--soft)}
+#make,#rec{height:48px;border-radius:3px;font-size:15px}#make{justify-self:end;padding:0 14px;background:var(--ink);color:var(--inv)}#play{justify-self:start}
+#rec{display:flex;align-items:center;justify-content:center;gap:9px;min-width:116px;margin-left:auto;border:1px solid var(--ink);font-variant-numeric:tabular-nums}#rec i{width:11px;height:11px;border-radius:50%;background:#e2331f;flex:none}
+button:active{transform:scale(.97)}
+@media(min-width:900px){#stage{right:340px}header{height:64px}#mode{position:absolute;left:calc(50% - 170px);transform:translateX(-50%);gap:26px}#msg{margin-right:340px}
+ #dock{left:auto;top:64px;width:340px;border-top:0;border-left:1px solid var(--soft)}#tabs{display:none}#panes{flex:1;overflow-y:auto;padding:4px 0 20px}#acts{order:3;border-bottom:0;border-top:1px solid var(--soft);padding:14px 20px;display:flex;justify-content:space-between;gap:8px}#rec{min-width:108px;padding:0 10px}.act{gap:5px}
+ #panes h2{display:block;margin:0 0 -4px;padding:18px 20px 0;font-size:15px;font-weight:400;opacity:.7}.pane,.pane.off{display:flex;height:auto;flex-wrap:wrap;overflow:visible;justify-content:flex-start!important;gap:14px 10px;padding:14px 20px 10px}#pWords{flex-wrap:wrap}#row{padding-left:20px}.txt{flex-basis:200px}}
+/* while recording the stage becomes a viewfinder: what it shows is what is filmed */
+.rec #stage{background:var(--bg)}.rec #stage canvas{inset:auto;left:50%;transform:translateX(-50%);border-radius:10px;box-shadow:0 0 0 3px #f0372b}
+.rec #make,.rec #hint{visibility:hidden}.rec #add{visibility:hidden}.rec #rec{background:#c9281d;border-color:#c9281d;color:#fff;min-width:128px;justify-content:center}.rec #rec i{background:#fff;border-radius:2px}
+.rec header::before{display:none}
+.act{display:flex;align-items:center;gap:8px}
+</style>
+<section id="dock" aria-label="Controls">
+<input id="dial" type="range" min="0" max="1" step="0.001" value="0" aria-label="Move through prints">
+<div id="tabs" role="tablist"></div>
+<div id="row"><button id="add" class="act" aria-label="Add photos or a clip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span id="addT">Add</span></button><div id="strip"><div id="reel"></div></div></div>
+<div id="acts"><button id="play" class="act" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="picon" d="M8 5v14M16 5v14"/></svg><span id="ptxt">Pause</span></button><button id="rec" disabled><i></i><span id="rtxt">Record</span></button><button id="make" disabled>Make video</button></div>
+<div id="panes"><h2>Film</h2><div class="pane" id="pFilm"></div>
+<h2>Print</h2><div class="pane off" id="pPrint"></div>
+<h2>Backdrop</h2><div class="pane off" id="pBackdrop"></div>
+<h2>Words</h2><div class="pane off" id="pWords"><input id="cap" class="txt" maxlength="26" aria-label="Handwriting on this print" placeholder="Write on this print" autocomplete="off"><button id="sug" class="th"><svg viewBox="0 0 24 24"><path d="M11 4l1.800 5.200L18 11l-5.200 1.800L11 18l-1.800-5.200L4 11l5.200-1.800zM19 16v5M16.500 18.500h5"/></svg>Suggest</button><input id="head" class="txt" maxlength="16" aria-label="Headline behind the prints" placeholder="Headline" autocomplete="off"><button id="face" class="ic" aria-label="Change headline lettering"><svg viewBox="0 0 24 24"><path d="M4 19L10 5l6 14M6.200 14h7.600M18 8v8M22 12h-8"/></svg></button></div>
+<h2>Pace</h2><div class="pane off" id="pPace"><span>Fast</span><input id="pace" type="range" min="0.25" max="1.6" step="0.05" aria-label="Seconds per print"><span>Slow</span><span id="len"></span><button id="dialB" class="ic" aria-label="Show the dial"><svg viewBox="0 0 24 24"><path d="M20 4h-4M20 8h-4M20 16h-4M20 20h-4M20 12H8"/></svg></button></div>
+</div>
+<input id="bfile" type="file" accept="image/*" hidden>
+<input id="file" type="file" accept="image/*,video/*" multiple hidden>
+</section>
+
+<style>
+dialog{border:0;padding:20px;width:min(360px,calc(100vw - 32px));max-height:calc(100dvh - 24px);background:#fff;color:#121212;overflow:auto;border-radius:4px}
+dialog::backdrop{background:#000b}
+dialog h2{margin:0 0 4px;font-size:24px;font-weight:300;letter-spacing:-.02em}
+dialog p{margin:0 0 14px}dialog small{display:block;font-size:13px;margin-top:14px}
+dialog video{display:block;height:min(58dvh,540px);max-width:100%;margin:0 auto 14px;background:#000}
+#track{height:3px;background:#0002;margin:0 0 18px}#bar{height:100%;width:0;background:#f0372b}
+#dbtn{display:flex;gap:8px}#dbtn button{flex:1;border:1px solid #121212;color:#121212}#dbtn #save{background:#121212;color:#fff}
+dialog :focus-visible{outline-color:#121212}
+</style>
+<dialog id="dlg" aria-labelledby="dt"><h2 id="dt"></h2><p id="dp"></p><div id="track"><div id="bar"></div></div><video id="vid" controls playsinline loop hidden></video><div id="dbtn"><button id="close">Cancel</button><button id="save" hidden>Save video</button></div>
+<small id="cred" hidden>Sample photos: Nattu Adnan, Tj Holowaychuk, Ashim D’Silva, Viktor Forgacs, Paul Carmona, SpaceX, Martin Adams, Brendon Porter, Ryan Gorley, David Emrich, Nick Cooper and Aniket Deole, from the elementary OS wallpaper set.</small></dialog>
+
+<script type="importmap">{"imports":{"mediabunny":"https://cdn.jsdelivr.net/npm/mediabunny@1.66.7/dist/bundles/mediabunny.min.mjs"}}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),mix=(a,b,k)=>a+(b-a)*k,smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+const rnd=n=>{const s=Math.sin(n*127.1+31.7)*43758.5453;return (s-Math.floor(s))*2-1};
+const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+
+/* ---------- 1. Choices ---------- */
+const MODES=['Deck','Wheel','Spiral','Pile','Peel'];
+const FILMS=['Clean','Golden','Faded','Silver','Cross','Dusk'];
+const PAPERS=[{n:'Aged',c:'#efebe1',i:'#2a2c38',b:'#25231f',age:1},{n:'White',c:'#fbfbf9',i:'#22242c',b:'#1f1f20'},{n:'Black',c:'#161617',i:'#f3efe6',b:'#0c0c0c'},{n:'Blush',c:'#f3bdc4',i:'#54182c',b:'#7d3346'}];
+const BACKS=[{n:'Match',c:'',ink:'#121212'},{n:'White',c:'#f4f4f2',ink:'#121212'},{n:'Black',c:'#141414',ink:'#ffffff'},{n:'Butter',c:'#f2cb4a',ink:'#121212'},{n:'Tomato',c:'#e2513a',ink:'#121212'},{n:'Colour',own:1},{n:'Photo',own:2}];
+const FACES=[['Anton','400','uppercase'],['Playfair Display','italic 500',''],['Reenie Beanie','400','']];
+const S={mode:0,film:0,paper:0,back:0,face:0,pace:.8,head:'good days',tint:'#6a4be0',dial:true};
+try{const o=JSON.parse(localStorage.getItem('printdrop2')||'{}');for(const k in S)if(typeof o[k]===typeof S[k])S[k]=o[k]}catch(e){}
+for(const [k,l] of[['mode',MODES],['film',FILMS],['paper',PAPERS],['back',BACKS],['face',FACES]])if(!l[S[k]])S[k]=0;
+if(!/^#[0-9a-f]{6}$/i.test(S.tint))S.tint='#6a4be0';if(S.back===6)S.back=0; // a backdrop photo is not kept between visits
+let pic=null; // your backdrop photo: {tex,url,asp,c}
+const bright=c=>{const n=parseInt(c.slice(1),16);return((n>>16)*.3+(n>>8&255)*.59+(n&255)*.11)/255};
+const backdrop=()=>{const b=BACKS[S.back];if(!b.own)return b;const c=b.own===1?S.tint:pic.c;return{c,ink:bright(c)<.42?'#ffffff':'#121212'}};
+S.pace=clamp(S.pace,.25,1.6);
+const store=()=>{try{localStorage.setItem('printdrop2',JSON.stringify(S))}catch(e){}};
+
+/* ---------- 2. A print: photo + paper + handwriting on one texture ---------- */
+const W=3.5,H=4.25,U=256,M=51,PX=794;
+let prints=[],sample=true,seed=1;
+const speck=(()=>{const c=canvas(W*U,H*U),g=c.getContext('2d'),im=g.createImageData(c.width,c.height),d=im.data;
+ for(let i=0;i<d.length;i+=4){const v=Math.random();d[i]=90;d[i+1]=70;d[i+2]=40;d[i+3]=v*17+(v>.9992?70:0)}g.putImageData(im,0,0);
+ const e=g.createRadialGradient(448,544,430,448,544,760);e.addColorStop(0,'#b98a3a00');e.addColorStop(1,'#a8824a30');g.fillStyle=e;g.fillRect(0,0,c.width,c.height);return c})();
+function paint(p){const g=p.tex.image.getContext('2d'),P=PAPERS[S.paper],w=W*U,h=H*U;
+ g.fillStyle=P.c;g.fillRect(0,0,w,h);if(P.age)g.drawImage(speck,0,0);
+ g.drawImage(p.src,M,M,PX,PX);
+ const e=g.createLinearGradient(0,M,0,M+16);e.addColorStop(0,'#0007');e.addColorStop(1,'#0000');g.fillStyle=e;g.fillRect(M,M,PX,16); // the photo sits slightly below the paper
+ g.strokeStyle='#0004';g.lineWidth=2;g.strokeRect(M,M,PX,PX);
+ g.fillStyle=P.i;g.textAlign='center';g.textBaseline='middle';let s=150;do g.font=`${s}px "Reenie Beanie",cursive`;while(g.measureText(p.cap).width>PX*.9&&(s-=6)>50);
+ g.save();g.translate(w/2+rnd(p.seed+9)*50,(M+PX+h)/2+2);g.rotate(rnd(p.seed)*.05);g.fillText(p.cap,0,0);g.restore();p.tex.needsUpdate=true}
+function tone(src){ // the photo's own colour, softened into a backdrop
+ const c=canvas(24,24),g=c.getContext('2d');g.drawImage(src,0,0,24,24);const d=g.getImageData(0,0,24,24).data;let x=0,y=0,t=0;const col=new THREE.Color(),h={};
+ for(let i=0;i<d.length;i+=4){col.setRGB(d[i]/255,d[i+1]/255,d[i+2]/255).getHSL(h);const w=h.s*(1-Math.abs(h.l*2-1))+.001;x+=Math.cos(h.h*6.2832)*w;y+=Math.sin(h.h*6.2832)*w;t+=w}
+ return new THREE.Color().setHSL(((Math.atan2(y,x)/6.2832)+1)%1,clamp(Math.hypot(x,y)/t*t/576*2.200,.08,.34),.72)}
+
+/* ---------- 3. Film looks, the same maths for the 3D prints and the small previews ---------- */
+function filmJS(k,r,g,b){const l=r*.3+g*.59+b*.11,m=(a,c,t)=>a+(c-a)*t;
+ if(k===1)return[m(l,r,.95)*1.06+.05,m(l,g,.95)*.95+.03,m(l,b,.9)*.74+.05];
+ if(k===2)return[m(l,r,.62)*.8+.17,m(l,g,.62)*.8+.16,m(l,b,.62)*.78+.19];
+ if(k===3){const v=smooth((l-.03)/.9);return[v,v*.985,v*.96]}
+ if(k===4)return[smooth((r-.05)/.87),smooth((g+.02)/.95),b*.7+.17];
+ if(k===5)return[m(.12,1,m(l,r,.85)),m(.07,.8,m(l,g,.85)),m(.26,.76,m(l,b,.85))];
+ return[r,g,b]}
+const filmGL=`vec3 film(vec3 c){float l=dot(c,vec3(.3,.59,.11));
+ if(uFilm==1)return mix(vec3(l),c,vec3(.95,.95,.9))*vec3(1.06,.95,.74)+vec3(.05,.03,.05);
+ if(uFilm==2)return mix(vec3(l),c,.62)*vec3(.8,.8,.78)+vec3(.17,.16,.19);
+ if(uFilm==3)return smoothstep(.03,.93,l)*vec3(1.,.985,.96);
+ if(uFilm==4)return vec3(smoothstep(.05,.92,c.r),smoothstep(-.02,.93,c.g),c.b*.7+.17);
+ if(uFilm==5)return mix(vec3(.12,.07,.26),vec3(1.,.8,.76),mix(vec3(l),c,.85));return c;}
+ float hh(vec2 p){return fract(sin(dot(p,vec2(12.99,78.23)))*43758.55);}
+`;
+
+/* ---------- 4. The 3D scene ---------- */
+let R;try{R=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'})}catch(e){}
+if(!R){$('msg').textContent='This needs WebGL, which this browser has turned off. Try an up-to-date Chrome or Safari.'}
+else{
+const cv=R.domElement;$('stage').append(cv);
+R.outputEncoding=THREE.sRGBEncoding;R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFShadowMap;
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(26,1,1,120),root=new THREE.Group();scene.add(root);
+/* studio: soft boxes that show up as glints on the glossy photo */
+{const e=new THREE.Scene(),box=(w,h,x,y,z,v)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:new THREE.Color(v,v,v),side:2}));m.position.set(x,y,z);m.lookAt(0,0,0);e.add(m)};
+ e.add(new THREE.Mesh(new THREE.BoxGeometry(40,40,40),new THREE.MeshBasicMaterial({color:'#8d8d90',side:1})));
+ box(9,16,-14,8,8,5);box(22,4,2,17,3,4);box(5,14,16,-2,6,2.500);
+ const pm=new THREE.PMREMGenerator(R);scene.environment=pm.fromScene(e,.03).texture}
+scene.add(new THREE.AmbientLight(0xffffff,.27));
+const sun=new THREE.DirectionalLight(0xfffaf4,.64);sun.position.set(-7,12,17);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:1,far:50});sun.shadow.radius=5;sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;scene.add(sun);
+const bg=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{c:{value:new THREE.Color('#cfd8dc')},pic:{value:null},on:{value:0},asp:{value:1},fr:{value:1}},
+ vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,1.,1.);}',
+ fragmentShader:`uniform vec3 c;uniform sampler2D pic;uniform float on,asp,fr;varying vec2 u;void main(){
+ if(on>.5){vec2 s=fr>asp?vec2(1.,asp/fr):vec2(fr/asp,1.);gl_FragColor=vec4(texture2D(pic,(u-.5)*s+.5).rgb,1.);return;} // a photo fills the frame
+ float d=length((u-vec2(.42,.62))*vec2(1.,1.15));vec3 k=c+(1.-c)*.34*smoothstep(.75,0.,d);k*=1.-.13*smoothstep(.55,0.,u.y);
+ gl_FragColor=vec4(k+(fract(sin(dot(gl_FragCoord.xy,vec2(12.99,78.23)))*43758.5)-.5)/160.,1.);}`}));
+bg.frustumCulled=false;bg.renderOrder=-10;scene.add(bg);
+const wall=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.ShadowMaterial({opacity:.2}));wall.receiveShadow=true;root.add(wall);
+const headC=canvas(2048,640),headT=new THREE.CanvasTexture(headC);
+const headM=new THREE.Mesh(new THREE.PlaneGeometry(1,640/2048),new THREE.MeshBasicMaterial({alphaMap:headT,transparent:true,depthWrite:false}));headM.renderOrder=-5;scene.add(headM);
+let headH=0;
+function paintHead(){const g=headC.getContext('2d'),[f,w,up]=FACES[S.face],s=up?S.head.toUpperCase():S.head;g.fillStyle='#000';g.fillRect(0,0,2048,640);headM.visible=!!s.trim();
+ let z=620;do g.font=w.includes('italic')?`${w} ${z}px "${f}",serif`:`${w} ${z}px "${f}",sans-serif`;while(g.measureText(s).width>1960&&(z-=8)>60);
+ g.fillStyle='#fff';g.textAlign='center';g.textBaseline='alphabetic';const m=g.measureText(s),a=m.actualBoundingBoxAscent,d=m.actualBoundingBoxDescent;g.fillText(s,1024,320+(a-d)/2);headH=(a+d)/2048;headT.needsUpdate=true}
+
+/* card: rounded corners, real thickness, enough rows to bend */
+const geo=(()=>{const r=.11,T=.05,rows=[],hw=W/2,hh=H/2;
+ for(let i=0;i<=6;i++){const a=i/6*Math.PI/2;rows.push([-hh+r-r*Math.cos(a),hw-r+r*Math.sin(a)])}
+ for(let i=1;i<26;i++)rows.push([mix(-hh+r,hh-r,i/26),hw]);
+ for(let i=0;i<=6;i++){const a=i/6*Math.PI/2;rows.push([hh-r+r*Math.sin(a),hw-r+r*Math.cos(a)])}
+ const P=[],N=[],V=[],K=[],I=[];const v=(x,y,z,nx,ny,nz,k)=>{P.push(x,y,z);N.push(nx,ny,nz);V.push(x/W+.5,y/H+.5);K.push(k);return P.length/3-1};
+ const strip=(f,flip)=>{let q=null;for(const [y,w] of rows){const c=f(y,w);if(q)for(let j=1;j<c.length;j++){const a=q[j-1],b=q[j],d=c[j-1],e=c[j];flip?I.push(a,d,b,b,d,e):I.push(a,b,d,b,e,d)}q=c}};
+ const across=(y,w,z,n,k)=>Array.from({length:21},(_,j)=>v(mix(-w,w,j/20),y,z,0,0,n,k)); // enough columns to curl from a corner
+ strip((y,w)=>across(y,w,T/2,1,0));strip((y,w)=>across(y,w,-T/2,-1,1),true);
+ strip((y,w)=>[v(w,y,T/2,1,0,0,2),v(w,y,-T/2,1,0,0,2)]);strip((y,w)=>[v(-w,y,T/2,-1,0,0,2),v(-w,y,-T/2,-1,0,0,2)],true);
+ for(const s of[-1,1]){const w=hw-r,y=s*hh,edge=z=>Array.from({length:21},(_,j)=>v(mix(-w,w,j/20),y,z,0,s,0,2)),t=edge(T/2),o=edge(-T/2);for(let j=1;j<21;j++){const a=t[j-1],b=t[j],c=o[j-1],d=o[j];s>0?I.push(a,b,c,b,d,c):I.push(a,c,b,b,c,d)}}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(V,2));g.setAttribute('kind',new THREE.Float32BufferAttribute(K,1));g.setIndex(I);return g})();
+const shared={uFilm:{value:0},uPaper:{value:new THREE.Color()},uBack:{value:new THREE.Color()}};
+/* peel: everything past a moving line rolls up around a cylinder, starting at the corner uDir points to */
+const CURL=.62,TURN=2.72,DIRX=.74,DIRY=.673,SPAN=W/2*DIRX+H/2*DIRY;
+const peelGL=`uniform float uPeel;uniform vec2 uDir;
+ float curl(vec2 p){return max(0.,dot(p,uDir)-(${SPAN.toFixed(4)}-uPeel));}
+ vec3 peel(vec3 p){float a=curl(p.xy);if(a<=0.)return p;float r=${CURL.toFixed(3)}+uPeel*.05,h=min(a/r,${TURN.toFixed(3)}),o=a-h*r;
+  return vec3(p.xy+uDir*(r*sin(h)+o*cos(h)-a),r*(1.-cos(h))+o*sin(h))+p.z*vec3(-uDir*sin(h),cos(h));}
+`;
+const bendV='#include <begin_vertex>\n transformed=peel(position);transformed.z+=uBend*position.y*position.y+uTwist*position.x*position.y;';
+function addPrint(src,cap){
+ const tex=new THREE.CanvasTexture(canvas(W*U,H*U));tex.encoding=THREE.sRGBEncoding;tex.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());
+ const p={src,cap,seed:seed++,tex,tone:tone(src)},u=p.u={uBend:{value:0},uTwist:{value:0},uPeel:{value:0},uDir:{value:new THREE.Vector2(DIRX,DIRY)},uDim:{value:1},uSeed:{value:p.seed},...shared};
+ const m=new THREE.MeshStandardMaterial({map:tex,roughness:.8,metalness:0,envMapIntensity:.5});
+ m.onBeforeCompile=s=>{Object.assign(s.uniforms,u);
+  s.vertexShader='attribute float kind;uniform float uBend,uTwist;varying float vK;varying vec2 vQ;\n'+peelGL+s.vertexShader
+   .replace('#include <beginnormal_vertex>',`vec3 objectNormal=normal;vK=kind;vQ=uv;if(kind<1.5){objectNormal=normalize(vec3(-uTwist*position.y,-2.*uBend*position.y-uTwist*position.x,1.));float a=curl(position.xy);if(a>0.){float h=min(a/(${CURL.toFixed(3)}+uPeel*.05),${TURN.toFixed(3)});objectNormal=vec3(-uDir*sin(h),cos(h));}if(kind>.5)objectNormal=-objectNormal;}`)
+   .replace('#include <begin_vertex>',bendV);
+  s.fragmentShader='uniform int uFilm;uniform vec3 uPaper,uBack;uniform float uSeed,uDim,uPeel;varying float vK;varying vec2 vQ;\n'+filmGL+s.fragmentShader
+   .replace('#include <map_fragment>',`#include <map_fragment>
+    vec2 q=(vQ*vec2(896.,1088.)-vec2(51.,243.))/794.;bool on=vK<.5&&q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.;
+    if(on){vec3 c=film(pow(max(diffuseColor.rgb,0.),vec3(1./2.2)));if(uFilm>0){float v=distance(q,vec2(.5));c*=1.-v*v*.5;c+=(hh(floor(q*430.)+uSeed)-.5)*.065;}diffuseColor.rgb=pow(clamp(c,0.,1.),vec3(2.2));}
+    else if(vK>1.5)diffuseColor.rgb=uPaper*.86;else if(vK>.5)diffuseColor.rgb=mix(uBack,vec3(.6,.59,.565),clamp(uPeel*4.,0.,1.));diffuseColor.rgb*=uDim;`)
+   .replace('#include <roughnessmap_fragment>','float roughnessFactor=on?.24+(1.-uDim)*.6:.85;')};
+ const d=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});d.onBeforeCompile=s=>{Object.assign(s.uniforms,u);s.vertexShader='uniform float uBend,uTwist;\n'+peelGL+s.vertexShader.replace('#include <begin_vertex>',bendV)};
+ p.mesh=new THREE.Mesh(geo,m);p.mesh.customDepthMaterial=d;p.mesh.castShadow=p.mesh.receiveShadow=true;p.mesh.frustumCulled=false;
+ const c=p.thumb=canvas(68,80);c.getContext('2d').drawImage(src,60,0,PX-120,PX,0,0,68,80);
+ paint(p);prints.push(p);root.add(p.mesh)}
+function drop(p){root.remove(p.mesh);p.tex.dispose();p.mesh.material.dispose();p.mesh.customDepthMaterial.dispose()}
+
+/* ---------- 5. Five motions. d = how far a print is from being the one in front.
+   Each returns where that print is: position, turn, bend. Nothing is stored, so
+   any motion can be scrubbed, reversed, blended into another or filmed. ---------- */
+const E=new THREE.Euler();
+const LAY=[
+ function deck(d,i,o,p){const s=i%2?1:-1;
+  if(d>=0){const k=7*(1-Math.exp(-d/7)),j=smooth(d);o.p.set(-.34*k,.44*k,-.85*k);E.set(0,0,rnd(p.seed*3)*.05*(.4+j*.6));o.b=0;o.t=0;o.v=d<16}
+  else{const u=-d,a=u*u;o.p.set(s*(a*2.400+u*.5),-u*1.100-a*8.5,u*1.8+a*8);E.set(u*1.500,s*u*.9,-s*u*1.050);o.b=-.16*Math.sin(Math.min(1,u*1.700)*Math.PI*.7);o.t=s*.07*Math.min(1,u*2);o.v=u<1.150}},
+ function wheel(d,i,o,p,N){const n=Math.max(N,15);let k=((d+n/2)%n+n)%n-n/2;if(N<15)k=d;
+  const st=6.2832/n,a=k*st+clamp(k,-1,1)*.2,h=smooth(1-Math.abs(k)*1.15),r=2.900,s=clamp(k*1.150,-1,1);
+  // stand the print on the wheel, edge on
+  const x=Math.sin(a)*r,z=Math.cos(a)*r,t=.62,y0=.9;
+  o.p.set(x,y0*Math.cos(t)-z*Math.sin(t)-2.300,y0*Math.sin(t)+z*Math.cos(t)-3.500);
+  E.set(0,a-s*1.5708,0);o.q.setFromEuler(E);Q1.setFromAxisAngle(AX,t);o.q.premultiply(Q1);o.qset=true;
+  if(h>0){Q2.setFromEuler(E.set(0,-s*.9,0));o.q.slerp(Q2,h);V1.set(0,1,1.200);o.p.lerp(V1,h);const w=Math.sin(h*Math.PI);o.p.x+=s*w*2.100;o.p.y+=w*.7;o.p.z+=w*(k>0?.9:-.3)}
+  o.b=.06*Math.sin(h*Math.PI)*Math.sign(k);o.t=.05*Math.sin(h*Math.PI);o.v=Math.abs(k)<n/2-.02},
+ function spiral(d,i,o,p){const a=d*.66,r=4.600,h=smooth(1-Math.abs(d));o.p.set(Math.sin(a)*r,-d*.92,Math.cos(a)*r-r+h*.9);E.set(.08*(1-h),Math.sin(a)*.95*(1-h*.5),-.1*(1-h));o.b=.03*(1-h);o.t=-.03*(1-h);o.v=Math.abs(d)<8},
+ function pile(d,i,o,p){const u=clamp(1-d/1.350,0,1),e=smooth(u),a=1-e,s=i%2?1:-1,r=n=>rnd(p.seed*3+n);
+  o.p.set(r(0)*.34+s*a*(1.600+r(3)*.7),r(1)*.26+a*a*9+a*1.500,i*.056+a*6.5);E.set(-a*2.100,s*a*1.100,r(2)*.2+s*a*1.200);o.b=Math.sin(Math.PI*Math.sqrt(e))*.15;o.t=s*.05*Math.sin(Math.PI*e);o.v=u>0},
+ function peel(d,i,o,p){const q=clamp(-d,0,1),u=mix(q,q<.5?Math.sqrt(q/2):1-Math.sqrt((1-q)/2),.8),k=Math.max(0,d),s=i%2?-1:1,j=smooth(k),r=n=>rnd(p.seed*3+n);
+  // a corner lifts and rolls back, then the whole print comes away over the opposite corner
+  const c=smooth(u/.84),a=Math.pow(clamp((u-.46)/.54,0,1),1.9);o.k=c*SPAN*2.06;o.s=s;
+  o.p.set(r(0)*.1*j-s*a*6.2,r(1)*.09*j-a*8.6,-k*.062+a*5.4);E.set(-a*.5,-s*a*.55,r(2)*.045*(.25+j)+s*a*.5);o.b=0;o.t=0;o.v=d>-.999&&d<9}];
+/* framing per motion: size to fit, centre, wall depth, wall shadow */
+const FIT=[{w:5.400,h:6.700,x:-.45,y:1,z:-6.5,s:0},{w:5.900,h:8.300,x:0,y:-.2,z:-9,s:0},{w:6.200,h:7.400,x:0,y:0,z:-10,s:0},{w:4.900,h:5.500,x:0,y:0,z:-.05,s:.32},{w:4.800,h:5.700,x:0,y:.05,z:-.62,s:.3}];
+const V1=new THREE.Vector3(),V2=new THREE.Vector3(),Q1=new THREE.Quaternion(),Q2=new THREE.Quaternion(),AX=new THREE.Vector3(1,0,0);
+/* Every print has its own spring. Passing a mark launches one print; it flies at its own speed, lands with a knock,
+   and the rest of the stack springs up behind it. The same steps run live, in Record and in Make video. */
+const newSim=()=>({idx:0,u:new Float32Array(31),uv:new Float32Array(31),q:0,qv:0,h:0,hv:0,sw:0,sv:0,pop:0,pv:0,rate:0,cool:0,air:new Uint8Array(31),ev:[]});
+const SPEED=[6.4,5.4,4.8,7,4.900];
+function settle(m,p){const k=Math.floor(p+1e-6);m.idx=k;m.u.fill(0);m.uv.fill(0);m.air.fill(0);for(let i=0;i<k;i++)m.u[i]=1;m.u[k]=p-k<1e-4?0:p-k;m.q=m.h=p;m.qv=m.hv=m.sw=m.sv=m.pop=m.pv=m.rate=m.cool=0;m.ev.length=0;return m}
+function tick(m,want,dt,mode,hold){const n=prints.length,w0=SPEED[mode];want=clamp(want,0,n-1);m.cool-=dt;
+ const gap=want-m.idx,far=Math.abs(gap);
+ if(far>.56&&m.cool<=0){const f=gap>0,i=f?m.idx++:--m.idx;m.cool=.085/(1+far*.5);m.rate+=5;m.air[i]=1;m.pv+=15;m.sv+=(f?-1:1)*2.200/(1+m.rate*.06);
+  m.ev.push({k:f?'out':'in',i,len:clamp(2.500/Math.max(w0,m.rate*1.700),.16,.62)})}
+ m.rate*=Math.exp(-dt*5);
+ const spring=(x,v,to,w,z)=>v+((to-x)*w*w-2*z*w*v)*dt;
+ const pull=hold?clamp(want-m.idx,0,.56)*.3:0; // the front print gives a little before it goes
+ for(let i=0;i<n;i++){const gone=i<m.idx,w=Math.max(gone?w0:w0*1.300,m.rate*(gone?1.700:2));
+  m.uv[i]=spring(m.u[i],m.uv[i],gone?1.120:i===m.idx?pull:0,w,gone?1:.8);m.u[i]+=m.uv[i]*dt;
+  if(m.u[i]>=1&&gone){m.u[i]=1;m.uv[i]=0;if(m.air[i]){m.air[i]=0;if(mode===3)land(m,i)}}
+  if(m.air[i]&&!gone&&m.u[i]<.04+pull){m.air[i]=0;if(mode!==3)land(m,i)}}
+ const wq=Math.max(mode===1||mode===2?8.200:9.500,m.rate*1.700);m.qv=spring(m.q,m.qv,m.idx,wq,mode===1||mode===2?.62:.58);m.q+=m.qv*dt;
+ m.hv=spring(m.h,m.hv,hold?want:m.idx,hold?60:23,hold?1:.66);m.h+=m.hv*dt;
+ m.sv=spring(m.sw,m.sv,0,14.500,.3);m.sw+=m.sv*dt;m.pv=spring(m.pop,m.pv,0,36,.32);m.pop+=m.pv*dt}
+function land(m,i){m.sv+=2.600/(1+m.rate*.08);m.ev.push({k:'land',i,g:1/(1+m.rate*.12)})}
+const still=m=>Math.abs(m.q-m.idx)<.002&&Math.abs(m.qv)<.01&&!m.air.some(x=>x);
+/* how far print i is from the front, for each kind of motion */
+const dist=(mode,m,i)=>mode===1||mode===2?i-m.q:mode===3?(i?1.350*(1-Math.pow(clamp(m.u[i-1],0,1),1.450)):0):Math.max(0,i-m.q)-m.u[i];
+const slot=()=>({p:new THREE.Vector3(),q:new THREE.Quaternion(),b:0,t:0,k:0,s:1,v:true}),A=slot(),B=slot();
+function solve(m,d,i,o,p){o.qset=false;o.k=0;o.s=i%2?-1:1;LAY[m](d,i,o,p,prints.length);if(!o.qset)o.q.setFromEuler(E)}
+let from=S.mode,to=S.mode,morph=1;
+function place(m0,time){const vel=m0.qv;
+ const k=smooth(morph);
+ prints.forEach((p,i)=>{const m=p.mesh;const dd=dist(to,m0,i);solve(to,dd,i,A,p);if(m0.u[i]>=1&&(to===0||to===4))A.v=false;
+  if(k<1){solve(from,dist(from,m0,i),i,B,p);if(m0.u[i]>=1&&(from===0||from===4))B.v=false;const l=smooth(clamp(morph*1.6-.6*Math.min(1,Math.abs(i-m0.q)/8),0,1));
+   if(A.v||B.v){if(!B.v)B.p.set(0,-12,4);if(!A.v)A.p.set(0,12,4);V2.copy(B.p).lerp(A.p,l);V2.z+=Math.sin(l*Math.PI)*2.200;A.p.copy(V2);Q1.copy(B.q).slerp(A.q,l);A.q.copy(Q1);A.b=mix(B.b,A.b,l)+Math.sin(l*Math.PI)*.08;A.t=mix(B.t,A.t,l);A.k=mix(B.k,A.k,l);A.v=true}}
+  m.visible=A.v;if(!A.v)return;const near=1/(1+Math.max(0,Math.abs(dd))*.8),fly=to===3?(i?m0.uv[i-1]:0):m0.uv[i];m.position.copy(A.p);m.position.z+=m0.sw*.55*near;m.position.y-=m0.sw*.22*near;m.quaternion.copy(A.q);Q1.setFromEuler(E.set(-m0.sw*.2*near,0,m0.sw*.05*near*A.s));m.quaternion.multiply(Q1);
+  p.u.uBend.value=A.b+clamp(-fly*.011,-.075,.075)*(to===4?0:1)+m0.sw*.05*near;p.u.uTwist.value=A.t;p.u.uPeel.value=A.k;p.u.uDir.value.x=A.s*DIRX;p.u.uDim.value=clamp(1+(A.p.z+.2)*.085,.42,1)});
+ const f=FIT[to],g=FIT[from],F=n=>mix(g[n],f[n],k);
+ wall.position.z=F('z');wall.material.opacity=F('s');wall.visible=F('s')>.01;
+ root.rotation.set(Math.sin(time*.7)*.022+clamp(vel*.008,-.07,.07)+tilt.y*.10,Math.sin(time*.5)*.05+tilt.x*.14,0);
+ return F}
+/* the dial: a ruler down the right side with a mark for every print. Scrub it, or watch it run in the video */
+const hud=new THREE.Scene(),hudCam=new THREE.OrthographicCamera(0,1,1,0,-1,1),hudM=new THREE.MeshBasicMaterial({depthTest:false,transparent:true}),numC=canvas(128,64),numT=new THREE.CanvasTexture(numC);
+const bar=()=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),hudM);hud.add(m);return m},marks=Array.from({length:30},bar),needle=bar(),num=new THREE.Mesh(new THREE.PlaneGeometry(2,1),new THREE.MeshBasicMaterial({alphaMap:numT,transparent:true,depthTest:false}));hud.add(num);
+let numN=-1,dialAt=null,needleAt=null; // needleAt: where the finger holds the needle, between marks
+function drawDial(pos,pop,w,h,padT,padB){const n=prints.length;dialAt=null;if(!S.dial||n<2)return;const u=Math.min(w,h*.62)/100,x=Math.min(w-u*3.200,w/2+u*46.800),L=(h-padT-padB)*.52,y0=padT+(h-padT-padB-L)/2,p=needleAt==null?pos:needleAt;dialAt={x:x/w,y:y0/h,l:L/h};
+ hudCam.right=w;hudCam.top=h;hudCam.updateProjectionMatrix();hudM.color.set(bright('#'+bgC.getHexString())<.5?'#ffffff':'#121212').convertSRGBToLinear();num.material.color.copy(hudM.color);
+ const put=(m,y,len,t)=>{m.visible=true;m.scale.set(len,t,1);m.position.set(x-len/2,h-y,0)};
+ marks.forEach((m,i)=>{if(i>=n)return void(m.visible=false);const near=Math.max(0,1-Math.abs(i-p)/2.200);put(m,y0+L*i/(n-1),u*(1.900+near*near*2.600),u*.36)});
+ const y=y0+L*clamp(p/(n-1),0,1);put(needle,y,u*(6.600+pop*5),u*1);const k=clamp(Math.round(p),0,n-1)+1;
+ if(k!==numN){numN=k;const g=numC.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,128,64);g.fillStyle='#fff';g.font='500 46px "Hanken Grotesk",sans-serif';g.textAlign='right';g.textBaseline='middle';g.fillText(String(k).padStart(2,'0'),122,34);numT.needsUpdate=true}
+ num.scale.set(u*3.600,u*3.600,1);num.position.set(x-u*(6.600+3.900),h-y,0);const a=R.autoClear;R.autoClear=false;R.render(hud,hudCam);R.autoClear=a}
+/* ---------- 6. Camera and colour ---------- */
+const tilt={x:0,y:0},bgC=new THREE.Color(),tmp=new THREE.Color();
+const dialOn=()=>S.dial&&prints.length>1;
+function render(m0,time,w,h,padT,padB,zoom){const pos=clamp(m0.h,0,last());
+ const F=place(m0,time);cam.aspect=w/h;const t=Math.tan(cam.fov*Math.PI/360),ah=(h-padT-padB)/h;
+ const d=Math.max(F('h')/ah/2/t,F('w')/(dialOn()?.76:.86)/cam.aspect/2/t)/zoom;
+ cam.position.set(F('x'),F('y'),d);const side=dialOn()?Math.min(w,h*.62)*.035:0;cam.setViewOffset(w,h,side,(padB-padT)/2,w,h); // leave room for the dial
+ // the headline hangs far behind, sized to the frame
+ const hz=-12,vh=2*t*(d-hz),vw=vh*cam.aspect,s=Math.min(vw*.94,vh*ah*.9);headM.scale.setScalar(s);
+ const topY=F('y')+vh/2-(padT+(padB-padT)/2)/h*vh;headM.position.set(F('x')+side/w*vw,topY-headH*s/2-vh*.02,hz);
+ if(S.back)bgC.set(backdrop().c);else{const n=prints.length-1,i=clamp(Math.floor(pos),0,n);bgC.copy(prints[i].tone).lerp(prints[Math.min(n,i+1)].tone,smooth(clamp(pos-i,0,1)))}
+ {const q=bg.material.uniforms;q.c.value.copy(bgC);q.on.value=S.back===6?1:0;q.fr.value=w/h;if(pic){q.pic.value=pic.tex;q.asp.value=pic.asp}}
+ headM.material.color.set(S.back===2?'#f4f4f2':S.back===1||S.back>4&&bright(S.back===6?pic.top:S.tint)>.8?'#141414':'#ffffff');headM.material.color.convertSRGBToLinear();
+ R.render(scene,cam);drawDial(pos,m0.pop,w,h,padT,padB)}
+
+/* ---------- 7. Time: a beat for each print, a quick move then a hold ---------- */
+const START=.45,END=1.1,last=()=>Math.max(0,prints.length-1),total=()=>START+last()*S.pace+END;
+const beatAt=t=>clamp(Math.floor((t-START)/S.pace+.72),0,last()); // which print is in front at a moment
+const sim=newSim();let hist=null;
+function tape(){const n=prints.length,W=2*n+8,H=240,N=Math.ceil((total()+.2)*H)+2,d=new Float32Array(N*W),m=settle(newSim(),0),ev=[],o=newSim();
+ for(let k=0;k<N;k++){const b=k*W;d.set(m.u.subarray(0,n),b);d.set(m.uv.subarray(0,n),b+n);d.set([m.q,m.qv,m.h,m.sw,m.pop,m.rate,m.idx,0],b+2*n);tick(m,beatAt(k/H),1/H,S.mode,false);for(const e of m.ev)ev.push({...e,t:k/H,peel:S.mode===4});m.ev.length=0}
+ return{ev,at(s){const x=clamp(s*H,0,N-1.001),k=x|0,f=x-k,a=k*W,g=j=>d[a+j]+(d[a+W+j]-d[a+j])*f;for(let i=0;i<n;i++){o.u[i]=g(i);o.uv[i]=g(n+i)}o.q=g(2*n);o.qv=g(2*n+1);o.h=g(2*n+2);o.sw=g(2*n+3);o.pop=g(2*n+4);o.idx=d[a+2*n+6];return o}}}
+let pos=0,goal=0,vel=0,playing=false,rew=false,t=0,busy=true,shown=-1,now0=0,drag=null,clock=0,vw=1,vh=1,dockH=230;
+function setPlay(on){playing=on;rew=false;if(on)t=sim.idx>=last()?total()+1:START+(sim.idx-.2)*S.pace;
+ $('ptxt').textContent=on?'Pause':'Play';$('play').setAttribute('aria-label',on?'Pause':'Play');$('picon').setAttribute('d',on?'M8 5v14M16 5v14':'M8 5l11 7-11 7z')}
+const cur=()=>prints[clamp(Math.round(pos),0,last())],go=g=>{setPlay(false);goal=clamp(g,0,last())};
+const STEP=52,wide=()=>innerWidth>=900,padT=()=>vw<700&&!wide()?104:84,padB=()=>wide()?28:dockH;
+let bgS='';function sync(){const c='#'+tmp.copy(bgC).multiplyScalar(.95).getHexString();if(c!==bgS){bgS=c;document.documentElement.style.setProperty('--bg',c)}$('reel').style.transform=`translate3d(${-23-pos*STEP}px,0,0)`;const i=clamp(Math.round(pos),0,last());
+ if(i!==shown){shown=i;
+  $('dial').value=i;$('cap').value=cur().cap;$('mvL').disabled=i===0;$('mvR').disabled=i===last();$('del').disabled=prints.length<2;if(!playing)thumbs()}}
+function loop(n){requestAnimationFrame(loop);const dt=Math.min(.05,(n-now0)/1000);now0=n;if(busy||!prints.length||document.hidden)return;clock+=calm?0:dt;
+ if(maxPR>1.2&&!rec){slow=dt>.03?slow+1:Math.max(0,slow-1);if(slow>45){slow=0;maxPR=maxPR>1.5?1.5:1.2;size()}} // slow phone: draw fewer pixels
+
+ if(playing&&!rew){t+=dt;if(t>total())rew=true;else goal=beatAt(t)}
+ if(playing&&rew){goal=0;if(sim.idx===0&&still(sim)){rew=false;t=-.25}}
+ const hold=!playing&&!!(drag&&drag.mv||scrub||sd&&sd.mv);
+ if(calm)settle(sim,clamp(Math.round(goal),0,last()));else{const k=Math.max(1,Math.ceil(dt*240));for(let j=0;j<k;j++)tick(sim,goal,dt/k,S.mode,hold)}
+ pos=clamp(sim.h,0,last());if(morph<1)morph=Math.min(1,morph+(calm?1:dt/1.100));
+ for(const e of sim.ev){e.peel=S.mode===4;if(live)sound(live,live.destination,live.currentTime,e);if(rec)rec.hear(e)}sim.ev.length=0;
+ tilt.x=mix(tilt.x,tilt.tx||0,.08);tilt.y=mix(tilt.y,tilt.ty||0,.08);
+ if(rec){render(sim,clock,VW,VH,150,210,1);rec.frame()}else render(sim,clock,vw,vh,padT(),padB(),1);sync()}
+const stage=$('stage');
+const onDial=(e,any)=>{if(!dialAt)return null;const b=cv.getBoundingClientRect(),x=e.clientX-b.left,y=(e.clientY-b.top)/b.height,X=dialAt.x*b.width;
+ if(!any&&(x<X-Math.max(30,b.width*.085)||x>X+40||y<dialAt.y-.05||y>dialAt.y+dialAt.l+.05))return null;return clamp((y-dialAt.y)/dialAt.l,0,1)*last()};
+const hinted=()=>{$('hint').classList.add('off')};
+let scrub=false;const scrubTo=v=>{needleAt=v;goal=v};
+stage.onpointerdown=e=>{if(e.button||!prints.length)return;stage.setPointerCapture(e.pointerId);const on=onDial(e);if(on!==null){document.activeElement&&document.activeElement.blur();go(sim.idx);hinted();scrub=true;scrubTo(on);return}document.activeElement&&document.activeElement.blur();go(sim.idx);drag={y:e.clientY,from:sim.idx,v:0,ly:e.clientY,lt:e.timeStamp,mv:false}};
+stage.onpointermove=e=>{if(e.pointerType==='mouse'){tilt.tx=e.clientX/vw*2-1;tilt.ty=e.clientY/vh*2-1}if(scrub){scrubTo(onDial(e,true)??0);return}stage.style.cursor=onDial(e)!==null?'ns-resize':'';if(!drag)return;const dy=e.clientY-drag.y;
+ drag.v=drag.v*.6+(e.clientY-drag.ly)/Math.max(1,e.timeStamp-drag.lt)*.4;drag.ly=e.clientY;drag.lt=e.timeStamp;if(Math.abs(dy)>6){drag.mv=true;hinted()}goal=clamp(drag.from+dy/64,0,last())};
+stage.onpointerup=stage.onpointercancel=e=>{if(scrub){scrub=false;const v=needleAt;needleAt=null;go(Math.round(v));return}if(!drag)return;const d=drag;drag=null;go(Math.round(d.mv?goal+(e.timeStamp-d.lt<80?d.v*3.600:0):goal+1))};
+let wt;stage.addEventListener('wheel',e=>{e.preventDefault();hinted();go(goal+clamp(e.deltaY,-120,120)/120);clearTimeout(wt);wt=setTimeout(()=>go(Math.round(goal)),150)},{passive:false});
+/* the strip under the picture: drag it freely, flick it, or tap a photo */
+let sd=null;const st=$('strip');
+st.onpointerdown=e=>{if(e.button||!prints.length)return;st.setPointerCapture(e.pointerId);const from=clamp(pos,0,last());go(sim.idx);sd={x:e.clientX,from,mv:false,v:0,lx:e.clientX,lt:e.timeStamp}};
+st.onpointermove=e=>{if(!sd)return;const dx=e.clientX-sd.x;if(Math.abs(dx)>4){sd.mv=true;hinted()}sd.v=sd.v*.6+(e.clientX-sd.lx)/Math.max(1,e.timeStamp-sd.lt)*.4;sd.lx=e.clientX;sd.lt=e.timeStamp;if(sd.mv)goal=clamp(sd.from-dx/STEP,0,last())};
+st.onpointerup=st.onpointercancel=e=>{if(!sd)return;const d=sd,b=st.getBoundingClientRect();sd=null;go(Math.round(d.mv?goal-(e.timeStamp-d.lt<80?d.v*5:0):e.type==='pointerup'?d.from+(e.clientX-b.left-b.width/2)/STEP:goal))};
+$('dial').oninput=e=>go(+e.target.value);
+$('dial').onkeydown=e=>{const s={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(s){e.preventDefault();go(Math.round(goal)+s)}};
+$('play').onclick=()=>setPlay(!playing);
+
+/* ---------- 8. Paper sounds, made from noise ---------- */
+let live=null,maxPR=2,slow=0,rec=null;const noise={};
+function flick(ac,out,when,i,gain){const sr=ac.sampleRate;if(!noise[sr]){const b=noise[sr]=ac.createBuffer(1,sr*.2|0,sr),d=b.getChannelData(0);for(let k=0;k<d.length;k++)d[k]=(Math.random()*2-1)}
+ const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noise[sr];s.playbackRate.value=1+rnd(i)*.2;f.type='bandpass';f.Q.value=.8;
+ f.frequency.setValueAtTime(3400+rnd(i+5)*900,when);f.frequency.exponentialRampToValueAtTime(900,when+.12);g.gain.setValueAtTime(.0001,when);g.gain.exponentialRampToValueAtTime(.5*gain,when+.012);g.gain.exponentialRampToValueAtTime(.0001,when+.15);
+ s.connect(f).connect(g).connect(out);s.start(when);s.stop(when+.18);
+ const o=ac.createOscillator(),h=ac.createGain();o.frequency.setValueAtTime(170,when+.02);o.frequency.exponentialRampToValueAtTime(60,when+.1);h.gain.setValueAtTime(.3*gain,when+.02);h.gain.exponentialRampToValueAtTime(.0001,when+.13);o.connect(h).connect(out);o.start(when+.02);o.stop(when+.15)}
+/* a sticky peel: tiny crackles that rise and swell, then the print snaps free with a flutter */
+const crackle={};
+function tear(ac,out,when,i,len,gain){const sr=ac.sampleRate;if(!crackle[sr]){const b=crackle[sr]=ac.createBuffer(1,sr*1.5|0,sr),d=b.getChannelData(0);let a=0,n=0;
+  for(let k=0;k<d.length;k++){if(--n<0){n=sr*(.0008+Math.random()*.0045);a=.12+Math.pow(Math.random(),3)*1.300}d[k]=(Math.random()*2-1)*a*Math.exp(-(1-n/(sr*.0053))*1.200)}}
+ const s=ac.createBufferSource(),f=ac.createBiquadFilter(),h=ac.createBiquadFilter(),g=ac.createGain(),end=when+len;s.buffer=crackle[sr];s.playbackRate.value=1+rnd(i)*.12;
+ f.type='bandpass';f.Q.value=.7;f.frequency.setValueAtTime(1500+rnd(i+5)*250,when);f.frequency.exponentialRampToValueAtTime(4300+rnd(i+7)*500,end);h.type='highpass';h.frequency.value=500;
+ g.gain.setValueAtTime(.0001,when);g.gain.exponentialRampToValueAtTime(.3*gain,when+len*.12);g.gain.linearRampToValueAtTime(.85*gain,when+len*.86);g.gain.exponentialRampToValueAtTime(.0001,end+.03);
+ s.connect(f).connect(h).connect(g).connect(out);s.start(when,(rnd(i+3)+1)*.2);s.stop(end+.05);
+ const o=ac.createOscillator(),q=ac.createGain(),t=when+len*.86;o.frequency.setValueAtTime(420,t);o.frequency.exponentialRampToValueAtTime(130,t+.05);q.gain.setValueAtTime(.0001,t);q.gain.exponentialRampToValueAtTime(.4*gain,t+.004);q.gain.exponentialRampToValueAtTime(.0001,t+.07);o.connect(q).connect(out);o.start(t);o.stop(t+.09);
+ flick(ac,out,t+.02,i,gain*.7)}
+function click(ac,out,when,i){const o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.setValueAtTime(2300+rnd(i)*160,when);o.frequency.exponentialRampToValueAtTime(900,when+.012);g.gain.setValueAtTime(.0001,when);g.gain.exponentialRampToValueAtTime(.32,when+.001);g.gain.exponentialRampToValueAtTime(.0001,when+.03);o.connect(g).connect(out);o.start(when);o.stop(when+.04)}
+function knock(ac,out,when,i,gain){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(210+rnd(i)*24,when);o.frequency.exponentialRampToValueAtTime(74,when+.07);g.gain.setValueAtTime(.0001,when);g.gain.exponentialRampToValueAtTime(.42*gain,when+.003);g.gain.exponentialRampToValueAtTime(.0001,when+.12);o.connect(g).connect(out);o.start(when);o.stop(when+.13)}
+const sound=(ac,out,when,e)=>{if(e.k==='land')return knock(ac,out,when,e.i,e.g);if(S.dial)click(ac,out,when,e.i);e.peel&&e.k==='out'?tear(ac,out,when,e.i,e.len,.8):flick(ac,out,when,e.i,.8)};
+$('snd').onclick=()=>{if(live){live.close();live=null}else{try{live=new(window.AudioContext||window.webkitAudioContext)();live.resume();S.mode===4?tear(live,live.destination,live.currentTime+.02,1,.34,.8):flick(live,live.destination,live.currentTime+.02,1,.8)}catch(e){live=null}}
+ $('snd').setAttribute('aria-pressed',!!live);$('wave').setAttribute('d',live?'M16 9q2.500 3 0 6M19 6q5 6 0 12':'M16 9l5 6M21 9l-5 6')};
+
+/* ---------- 9. Dock ---------- */
+const TABS=['Film','Print','Backdrop','Words','Pace'];
+const press=(box,n)=>[...box.children].forEach((b,i)=>b.classList.contains('ic')||b.setAttribute('aria-pressed',i===n));
+$('mode').innerHTML=MODES.map(n=>`<button>${n}</button>`).join('');
+$('tabs').innerHTML=TABS.map((n,i)=>`<button role="tab" aria-selected="${!i}">${n}</button>`).join('');
+[...$('tabs').children].forEach((b,i)=>b.onclick=()=>{TABS.forEach((n,j)=>{$('p'+n).classList.toggle('off',i!==j);$('tabs').children[j].setAttribute('aria-selected',i===j)});if(!i)thumbs()});
+$('pFilm').innerHTML=FILMS.map(n=>`<button class="th"><canvas width="84" height="84"></canvas>${n}</button>`).join('');
+$('pPrint').innerHTML=PAPERS.map(p=>`<button class="th"><i style="background:${p.c}"></i>${p.n}</button>`).join('')+
+ [['mvL','Move earlier','M14 6l-6 6 6 6'],['mvR','Move later','M10 6l6 6-6 6'],['del','Remove print','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13']].map(([i,n,d])=>`<button class="ic" id="${i}" aria-label="${n}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg></button>`).join('');
+$('pBackdrop').innerHTML=BACKS.map(b=>b.own===1?`<label class="th own"><i id="tintI"></i>${b.n}<input type="color" id="tint" aria-label="Choose any backdrop colour"></label>`:b.own?`<button class="th own" aria-label="Use your own photo as the backdrop"><i id="picI"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.500 9h.01"/></svg></i>${b.n}</button>`:`<button class="th"><i style="background:${b.c||'conic-gradient(#e8a58c,#e6d391,#a9d3a5,#97c6dc,#b9a6dd,#e8a58c)'}"></i>${b.n}</button>`).join('');
+function thumbs(){if(!$('pFilm').offsetParent||!prints.length)return;const src=cur().src;[...$('pFilm').querySelectorAll('canvas')].forEach((c,k)=>{const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(src,0,0,84,84);if(!k)return;const im=g.getImageData(0,0,84,84),d=im.data;
+ for(let i=0;i<d.length;i+=4){const o=filmJS(k,d[i]/255,d[i+1]/255,d[i+2]/255);d[i]=o[0]*255;d[i+1]=o[1]*255;d[i+2]=o[2]*255}g.putImageData(im,0,0)})}
+function apply(){const K=backdrop(),r=document.documentElement.style,dark=K.ink==='#ffffff';
+ r.setProperty('--ink',K.ink);r.setProperty('--inv',dark?'#121212':'#ffffff');r.setProperty('--soft',K.ink+'2e');r.setProperty('--card',PAPERS[S.paper].c);document.body.style.background='var(--bg)';
+ shared.uFilm.value=S.film;const P=PAPERS[S.paper];shared.uPaper.value.set(P.c).convertSRGBToLinear();shared.uBack.value.set(P.b).convertSRGBToLinear();
+ press($('mode'),S.mode);press($('pFilm'),S.film);press($('pPrint'),S.paper);press($('pBackdrop'),S.back);$('tint').value=S.tint;$('tintI').style.background=S.tint;document.body.classList.toggle('pic',S.back===6);
+ $('dialB').setAttribute('aria-pressed',S.dial);$('pace').value=S.pace;$('head').value=S.head;$('len').textContent=total().toFixed(1)+' s';store()}
+[...$('mode').children].forEach((b,i)=>b.onclick=()=>{if(i===S.mode)return;from=to;to=S.mode=i;morph=0;apply()});
+const pick=(box,key,then)=>[...box.children].forEach((b,i)=>{if(!b.classList.contains('ic'))b.onclick=()=>{S[key]=i;then&&then();apply()}});
+pick($('pFilm'),'film');pick($('pPrint'),'paper',()=>prints.forEach(paint));pick($('pBackdrop'),'back');
+$('tint').oninput=e=>{S.tint=e.target.value;S.back=5;apply()};
+/* a photo of your own behind the prints: the first tap chooses it, a tap while it is showing swaps it */
+$('pBackdrop').children[6].onclick=()=>{if(pic&&S.back!==6){S.back=6;apply()}else $('bfile').click()};
+$('bfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const url=URL.createObjectURL(f);
+ try{const im=new Image();im.src=url;await im.decode();const iw=im.naturalWidth,ih=im.naturalHeight,k=Math.min(1,1920/Math.min(iw,ih),2560/Math.max(iw,ih)),c=canvas(Math.max(1,Math.round(iw*k)),Math.max(1,Math.round(ih*k))),g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
+  const mean=(y,h)=>{const q=canvas(8,8),x=q.getContext('2d');x.drawImage(c,0,y*c.height,c.width,h*c.height,0,0,8,8);const d=x.getImageData(0,0,8,8).data,m=[0,0,0];for(let i=0;i<256;i+=4)for(let j=0;j<3;j++)m[j]+=d[i+j]/64;return'#'+m.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')};
+  const th=canvas(84,84),s=Math.min(iw,ih);th.getContext('2d').drawImage(c,(c.width-s*k)/2,(c.height-s*k)/2,s*k,s*k,0,0,84,84);
+  if(pic)pic.tex.dispose();pic={tex:new THREE.CanvasTexture(c),asp:c.width/c.height,c:mean(.6,.4),top:mean(0,.35)};$('picI').style.backgroundImage=`url(${th.toDataURL('image/jpeg',.8)})`;$('picI').replaceChildren();S.back=6;apply()}
+ catch(x){$('msg').textContent='That photo could not be opened.';setTimeout(()=>$('msg').textContent='',5000)}URL.revokeObjectURL(url)};
+$('dialB').onclick=()=>{S.dial=!S.dial;apply()};
+$('pace').oninput=e=>{const q=(t-START)/S.pace;S.pace=+e.target.value;if(playing&&!rew)t=START+q*S.pace;apply()};
+$('cap').onfocus=()=>go(Math.round(pos));$('cap').oninput=e=>{const p=cur();p.cap=e.target.value;p.auto=false;paint(p)};
+$('head').oninput=e=>{S.head=e.target.value;paintHead();store()};
+$('cap').onkeydown=$('head').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+$('face').onclick=()=>{S.face=(S.face+1)%FACES.length;paintHead();store()};
+function refresh(){shown=-1;$('dial').max=last();$('reel').replaceChildren(...prints.map(p=>p.thumb));$('addT').textContent=sample?'Add yours':'Add';apply();thumbs()}
+const move=s=>{const i=prints.indexOf(cur()),j=i+s;if(j<0||j>last())return;[prints[i],prints[j]]=[prints[j],prints[i]];go(j);settle(sim,j);pos=j;refresh()};
+$('mvL').onclick=()=>move(-1);$('mvR').onclick=()=>move(1);
+$('del').onclick=()=>{if(prints.length<2)return;drop(prints.splice(prints.indexOf(cur()),1)[0]);go(Math.min(Math.round(pos),last()));settle(sim,goal);pos=goal;refresh()};
+
+/* ---------- 10. Captions. A first guess comes from the light and colour of the photo, made on this device.
+   Suggest swaps it for another ---------- */
+const MOODS={mono:['old days','no colour needed','quiet','a slow one','just like that'],night:['after dark','one more song','late again','city lights','up too late','stay a little'],sunset:['golden hour','last light','a warm one','almost sundown','slow evening'],
+ blue:['salt water','big sky','fresh air','out of office','blue all day'],green:['out in the green','the long way','slow sunday','touch grass','a good walk'],pink:['pretty in pink','loud and proud','main character','that kind of day'],
+ bright:['good light','soft morning','bright side','easy does it','clean slate'],any:['this day','we were here','keep this one','a good one','so far away','no signal','hello again','for later']};
+function mood(src){const c=canvas(24,24),g=c.getContext('2d');g.drawImage(src,0,0,24,24);const d=g.getImageData(0,0,24,24).data,k=new THREE.Color(),h={};let l=0,sat=0,warm=0,blue=0,green=0,pink=0;
+ for(let i=0;i<d.length;i+=4){k.setRGB(d[i]/255,d[i+1]/255,d[i+2]/255).getHSL(h);const q=(Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]))/255,a=h.h*360;l+=h.l;sat+=q;if(q>.13){if(a<48||a>350)warm+=q>.3;else if(a>175&&a<255)blue++;else if(a>65&&a<170)green++;else if(a>=275)pink++}}
+ l/=576;sat/=576;[warm,blue,green,pink]=[warm,blue,green,pink].map(v=>v/576);return sat<.05?'mono':l<.26?'night':pink>.3?'pink':green>.3&&green>blue?'green':blue>.34?'blue':warm>.45&&l<.68?'sunset':l>.72?'bright':'any'}
+function guess(src,not=''){const used=new Set(prints.map(p=>p.cap)),pool=MOODS[mood(src)],free=pool.filter(x=>!used.has(x)&&x!==not),more=MOODS.any.filter(x=>!used.has(x)&&x!==not),from=free.length?free:more.length?more:pool;return from[Math.floor(Math.random()*from.length)]}
+function setCap(p,text){p.cap=text;paint(p);if(p===cur())$('cap').value=text}
+let noteT=0;const say=(m,ms)=>{clearTimeout(noteT);$('msg').textContent=m;if(ms)noteT=setTimeout(()=>$('msg').textContent='',ms)};
+$('sug').onclick=()=>{const p=cur();setCap(p,guess(p.src,p.cap));p.auto=true};
+
+/* ---------- 10b. Your photos, or frames from a clip ---------- */
+const MAX=30;$('add').onclick=()=>$('file').click();
+const crop=(el,w,h)=>{const c=canvas(PX,PX),s=Math.min(w,h);if(!s)throw 0;c.getContext('2d').drawImage(el,(w-s)/2,(h-s)*.4,s,s,0,0,PX,PX);return c};
+const when=(el,ev,ms=8000)=>new Promise((y,n)=>{const z=setTimeout(()=>n(new Error('slow')),ms);el.addEventListener(ev,()=>{clearTimeout(z);y()},{once:true});el.addEventListener('error',()=>{clearTimeout(z);n(new Error('bad file'))},{once:true})});
+async function fromClip(url,n,tell){const v=document.createElement('video');v.muted=v.playsInline=true;v.preload='auto';const ok=when(v,'loadeddata');v.src=url;v.load();await ok;
+ const out=[],len=isFinite(v.duration)?v.duration:4;for(let i=0;i<n;i++){const s=when(v,'seeked');v.currentTime=Math.min(len-.05,(i+.5)/n*len);await s;out.push(crop(v,v.videoWidth,v.videoHeight));tell(i+1)}v.removeAttribute('src');return out}
+async function take(files){const list=[...files],good=[],have=sample?0:prints.length;let bad=0;$('add').disabled=true;
+ for(const f of list){const room=MAX-have-good.length;if(room<1)break;const url=URL.createObjectURL(f);
+  try{if(f.type.startsWith('video')){good.push(...await fromClip(url,Math.min(16,room),n=>$('msg').textContent=`Taking frame ${n} from your clip`))}
+   else{$('msg').textContent='Loading photos';const im=new Image();im.src=url;await im.decode();good.push(crop(im,im.naturalWidth,im.naturalHeight))}}catch(e){bad++}
+  URL.revokeObjectURL(url)}
+ $('add').disabled=false;const note=[];if(bad)note.push(bad+(bad>1?' files':' file')+' could not be opened.');if(have+good.length>=MAX)note.push('The limit is '+MAX+' prints.');
+ if(good.length){if(sample){prints.forEach(drop);prints=[];sample=false}const n=prints.length;good.forEach(c=>{addPrint(c,guess(c));prints[prints.length-1].auto=true});pos=goal=n;settle(sim,n);refresh();if(!calm)setPlay(true)}
+ $('msg').textContent=note.join(' ')||(good.length?'Captions added. Change them under Words.':'');clearTimeout(noteT);noteT=setTimeout(()=>$('msg').textContent='',5000);
+ if(good.length){$('tabs').children[3].click();}}
+$('file').onchange=e=>{take(e.target.files);e.target.value=''};
+document.body.ondragover=e=>e.preventDefault();document.body.ondrop=e=>{e.preventDefault();if(!rec&&e.dataTransfer.files.length)take(e.dataTransfer.files)};
+
+/* ---------- 11. Video. Each frame is several moments averaged: real motion blur ---------- */
+const VW=1080,VH=1920,FPS=30,BLUR=16;let stop=false,blob=null,vurl='',downloads=null;
+/* phones get the share sheet, which can save to Photos; computers get a normal download */
+downloads={async save({filename,data}){const f=new File([data],filename,{type:data.type});if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]}))try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}
+ const u=URL.createObjectURL(data),a=document.createElement('a');a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}};
+/* moments are summed in a high-precision buffer, then drawn back to the canvas */
+const SHUT=.4/FPS;let acc=null;
+function buffers(){const quad=(u,f,b)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:u,depthTest:false,depthWrite:false,transparent:b,blending:b?THREE.CustomBlending:THREE.NoBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,
+  vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:f}));m.frustumCulled=false;const s=new THREE.Scene();s.add(m);return s};
+ const shot=new THREE.DataTexture(new Uint8Array(VW*VH*3),VW,VH,THREE.RGBFormat);shot.minFilter=shot.magFilter=THREE.LinearFilter;
+ const sum=new THREE.WebGLRenderTarget(VW,VH,{type:THREE.HalfFloatType,depthBuffer:false}),w={value:1};
+ return{shot,sum,w,add:quad({t:{value:shot},w},'uniform sampler2D t;uniform float w;varying vec2 u;void main(){gl_FragColor=vec4(texture2D(t,u).rgb*w,1.);}',true),
+  out:quad({t:{value:sum.texture}},'uniform sampler2D t;varying vec2 u;void main(){gl_FragColor=vec4(texture2D(t,u).rgb+(fract(sin(dot(gl_FragCoord.xy,vec2(12.99,78.23)))*43758.5)-.5)/255.,1.);}',false)}}
+const speed=m=>{let v=Math.max(Math.abs(m.qv),Math.abs(m.sw)*2);for(let i=0;i<prints.length;i++)v=Math.max(v,Math.abs(m.uv[i]));return v};
+function filmFrame(s,max){const k=max<2?1:clamp(Math.ceil(speed(hist.at(s))*SHUT*110),1,max),one=q=>render(hist.at(q),q,VW,VH,150,210,1);
+ if(k<2)return one(s);acc=acc||buffers();acc.w.value=1/k;R.autoClear=false;R.setRenderTarget(acc.sum);R.clear();
+ for(let j=0;j<k;j++){R.setRenderTarget(null);R.clear();one(s+j/k*SHUT*(S.mode===3?.45:1));R.copyFramebufferToTexture(V0,acc.shot);R.setRenderTarget(acc.sum);R.render(acc.add,cam)}
+ R.setRenderTarget(null);R.autoClear=true;R.render(acc.out,cam)}
+const V0=new THREE.Vector2();
+async function videoCodec(){if(!window.VideoEncoder||!window.Mp4Muxer)return null;
+ for(const [codec,mux] of[['avc1.640028','avc'],['avc1.4d0028','avc'],['avc1.42e028','avc'],['vp09.00.40.08','vp9']]){const c={codec,width:VW,height:VH,bitrate:12e6,framerate:FPS};if(mux==='avc')c.avc={format:'avc'};
+  try{if((await VideoEncoder.isConfigSupported(c)).supported)return{c,mux}}catch(e){}}return null}
+const AAC={codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:160000};let heard=''; // heard: which sound the last video got
+const nativeAudio=async c=>{try{return!!window.AudioEncoder&&!!(await AudioEncoder.isConfigSupported(c)).supported}catch(e){return false}};
+let kit=null;const aacKit=()=>kit||(kit=Promise.all([import('mediabunny'),import('https://cdn.jsdelivr.net/npm/@mediabunny/aac-encoder@1.66.7/dist/bundles/mediabunny-aac-encoder.min.mjs')]).then(([m,a])=>{a.registerAacEncoder();return m}).catch(e=>{kit=null;throw e}));
+async function aacFrames(buf){const m=await aacKit(),out=new m.Output({format:new m.AdtsOutputFormat(),target:new m.BufferTarget()}),src=new m.AudioBufferSource({codec:'aac',bitrate:AAC.bitrate});out.addAudioTrack(src);await out.start();await src.add(buf);src.close();await out.finalize();
+ const b=new Uint8Array(out.target.buffer),list=[];for(let i=0;i+7<b.length;){if(b[i]!==255||(b[i+1]&240)!==240)throw new Error('adts');const n=(b[i+3]&3)<<11|b[i+4]<<3|b[i+5]>>5;if(n<8)break;list.push(b.slice(i+(b[i+1]&1?7:9),i+n));i+=n}if(!list.length)throw new Error('no sound');return list}
+async function soundtrack(len=total(),plan){heard='';const oc=new(window.OfflineAudioContext||window.webkitOfflineAudioContext)(2,Math.ceil(len*48000),48000);
+ for(const e of plan||tape().ev)if(e.t<len)sound(oc,oc.destination,e.t,e);
+ const buf=await oc.startRendering();for(let c=0;c<2;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=Math.tanh(d[i]*2.400)*.9} // loud enough for a phone speaker
+ if(await nativeAudio(AAC)){heard='aac';return{mux:'aac',c:AAC,buf}}
+ try{const frames=await aacFrames(buf);heard='aac';return{mux:'aac',frames}}catch(e){console.warn(e)}
+ const op={...AAC,codec:'opus'};if(await nativeAudio(op)){heard='opus';return{mux:'opus',c:op,buf}}return null}
+async function addSound(mx,au,fail){if(au.frames){au.frames.forEach((f,i)=>mx.addAudioChunkRaw(f,'key',Math.round(i*1024/48000*1e6),Math.round(1024/48000*1e6),i?undefined:{decoderConfig:{codec:AAC.codec,sampleRate:48000,numberOfChannels:2,description:new Uint8Array([0x11,0x90])}}));return}
+ const ae=new AudioEncoder({output:(c,m)=>mx.addAudioChunk(c,m),error:fail});ae.configure(au.c);const L=au.buf.getChannelData(0),Rr=au.buf.getChannelData(1);
+  for(let i=0;i<L.length;i+=4800){const n=Math.min(4800,L.length-i),d=new Float32Array(n*2);d.set(L.subarray(i,i+n));d.set(Rr.subarray(i,i+n),n);const a=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(i/48*1000),data:d});ae.encode(a);a.close()}await ae.flush();ae.close()}
+const nap=ms=>new Promise(r=>setTimeout(r,ms));
+async function encode(vc,tick){const au=await soundtrack().catch(()=>null),target=new Mp4Muxer.ArrayBufferTarget(),o={target,video:{codec:vc.mux,width:VW,height:VH,frameRate:FPS},fastStart:'in-memory'};
+ if(au)o.audio={codec:au.mux,numberOfChannels:2,sampleRate:48000};const mx=new Mp4Muxer.Muxer(o);let err=null;
+ if(au)await addSound(mx,au,e=>err=e);
+ const enc=new VideoEncoder({output:(c,m)=>mx.addVideoChunk(c,m),error:e=>err=e});enc.configure(vc.c);const n=Math.ceil(total()*FPS);
+ for(let i=0;i<n&&!stop&&!err;i++){filmFrame(i/FPS,S.mode===4?28:BLUR);const f=new VideoFrame(cv,{timestamp:Math.round(i*1e6/FPS),duration:Math.round(1e6/FPS)});enc.encode(f,{keyFrame:i%60===0});f.close();tick(i/n);while(enc.encodeQueueSize>3&&!err)await nap(4);await nap(0)}
+ if(err)throw err;if(stop){enc.close();return null}await enc.flush();mx.finalize();return new Blob([target.buffer],{type:'video/mp4'})}
+async function record(tick){heard=''; // older browsers film the canvas in real time
+ const type=['video/mp4','video/webm;codecs=vp9','video/webm'].find(x=>window.MediaRecorder&&MediaRecorder.isTypeSupported(x));if(!type||!cv.captureStream)throw new Error('no encoder');
+ filmFrame(0,1);const rec=new MediaRecorder(cv.captureStream(FPS),{mimeType:type,videoBitsPerSecond:12e6}),bits=[];rec.ondataavailable=e=>bits.push(e.data);const done=new Promise(r=>rec.onstop=r);rec.start();const t0=performance.now();
+ for(;;){await new Promise(requestAnimationFrame);const s=(performance.now()-t0)/1000;if(stop||s>total())break;filmFrame(s,1);tick(s/total())}rec.stop();await done;return stop?null:new Blob(bits,{type:type.split(';')[0]})}
+/* ---------- 12. Record: film the prints live while you play with them ---------- */
+const LONGEST=60;
+async function liveEncoder(){ // frames are encoded as they are drawn; the sounds are mixed in at the end, in time
+ const vc=await videoCodec();if(!vc)return null;nativeAudio(AAC).then(ok=>ok||aacKit().catch(()=>{}));const frames=[],plan=[];let err=null,lastT=-1,n=0;
+ const enc=new VideoEncoder({output:(c,m)=>{frames.push([c,m])},error:e=>err=e});enc.configure(vc.c);
+ return{hear:(e,t)=>plan.push({...e,t}),
+  frame(t){if(err||t-lastT<.9/FPS||enc.encodeQueueSize>4)return;const f=new VideoFrame(cv,{timestamp:Math.round(t*1e6),duration:Math.round(1e6/FPS)});enc.encode(f,{keyFrame:n++%60===0});f.close();lastT=t},
+  async end(len){await enc.flush();enc.close();if(err)throw err;if(!frames.length)return null;const au=await soundtrack(len,plan).catch(()=>null),target=new Mp4Muxer.ArrayBufferTarget(),o={target,video:{codec:vc.mux,width:VW,height:VH},fastStart:'in-memory',firstTimestampBehavior:'offset'};
+   if(au)o.audio={codec:au.mux,numberOfChannels:2,sampleRate:48000};const mx=new Mp4Muxer.Muxer(o);if(au)await addSound(mx,au,e=>err=e);for(const [c,m] of frames)mx.addVideoChunk(c,m);if(err)throw err;mx.finalize();return new Blob([target.buffer],{type:'video/mp4'})},
+  drop(){try{enc.close()}catch(e){}}}}
+function liveCapture(ac){ // older browsers: film the canvas and its sound together
+ const type=['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(x=>window.MediaRecorder&&MediaRecorder.isTypeSupported(x));if(!type||!cv.captureStream)return null;
+ const ms=cv.captureStream(FPS),out=ac&&ac.createMediaStreamDestination();if(out){const k=ac.createOscillator(),q=ac.createGain();q.gain.value=.00001;k.connect(q).connect(out);k.start()} // keeps the sound track running through the quiet parts
+ if(out)out.stream.getAudioTracks().forEach(a=>ms.addTrack(a));
+ const m=new MediaRecorder(ms,{mimeType:type,videoBitsPerSecond:12e6}),bits=[];m.ondataavailable=e=>bits.push(e.data);const done=new Promise(y=>m.onstop=y);m.start();
+ return{hear:e=>out&&sound(ac,out,ac.currentTime,e),frame(){},async end(){m.stop();await done;heard=ac?'aac':'';ac&&ac.close();return new Blob(bits,{type:type.split(';')[0]})},drop(){try{m.stop()}catch(e){}ac&&ac.close()}}}
+let arming=false;
+async function startRec(){if(busy||rec||arming)return;arming=true;let ac=null;if(!window.VideoEncoder)try{ac=new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+ setPlay(false);goal=Math.round(goal);
+ try{const fmt=await liveEncoder().catch(()=>null);if(busy)return;
+  let t0=0,sec=-1;const now=()=>t0?(performance.now()-t0)/1000:0,go1=x=>{$('rtxt').textContent=`Stop 0:${String(x).padStart(2,'0')}`};let dev=fmt;
+  document.body.classList.add('rec');rec={now,hear:e=>dev&&t0&&dev.hear(e,now()),end:()=>dev.end(now()),drop:()=>dev&&dev.drop(),
+   frame(){if(!t0){if(!dev)dev=liveCapture(ac);if(!dev){quitRec();$('msg').textContent='This browser cannot record. Try an up-to-date Chrome or Safari.';setTimeout(()=>$('msg').textContent='',5000);return}t0=performance.now()}
+    const t=now();dev.frame(t);if((t|0)!==sec){sec=t|0;go1(Math.min(59,sec))}if(t>=LONGEST)stopRec()}};
+  $('rec').setAttribute('aria-label','Stop recording');go1(0);size()}finally{arming=false}}
+function quitRec(){rec=null;document.body.classList.remove('rec');$('rtxt').textContent='Record';$('rec').removeAttribute('aria-label');size()}
+async function stopRec(){if(!rec)return;const r=rec,len=r.now();if(len<.3){r.drop();quitRec();return}
+ const finished=r.end();setPlay(false);goal=Math.round(goal);quitRec();busy=true;stop=false;blob=null;$('vid').hidden=$('save').hidden=true;$('track').hidden=true;$('cred').hidden=!sample;
+ $('dt').textContent='Finishing your recording';$('dp').textContent='This takes a moment.';$('close').textContent='Cancel';$('dlg').showModal();let out=null;
+ try{out=await finished}catch(e){console.warn(e)}busy=false;size();if(!stop)result(out,'The recording did not work. You can try again, or use Make video.',len)}
+$('rec').onclick=()=>rec?stopRec():startRec();
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&rec)stopRec()});
+function result(out,msg,len){$('track').hidden=true;$('close').textContent='Close';
+ if(!out){$('dt').textContent='No video made';$('dp').textContent=msg;return}
+ blob=out;URL.revokeObjectURL(vurl);vurl=URL.createObjectURL(blob);$('vid').src=vurl;$('vid').hidden=false;if(!calm)$('vid').play().catch(()=>{});
+ $('dt').textContent='Your video is ready';$('dp').textContent=`1080 × 1920, ${len.toFixed(1)} s, ${(blob.size/1e6).toFixed(1)} MB.`+(heard==='aac'?'':heard==='opus'?' Some phones cannot play the sound this browser makes. For sound everywhere, use an up-to-date Chrome or Safari.':' This browser could not add the sound.')+(downloads?'':' To keep it, use the video’s own menu.');$('save').hidden=!downloads}
+$('make').onclick=async()=>{if(busy||rec||arming)return;setPlay(false);const keep=sim.idx;busy=true;stop=false;blob=null;morph=1;hist=tape();tilt.x=tilt.y=0;$('vid').hidden=$('save').hidden=true;$('track').hidden=false;$('cred').hidden=!sample;$('bar').style.width=0;
+ $('dt').textContent='Filming your prints';$('dp').textContent='Keep this page open until it finishes.';$('close').textContent='Cancel';$('dlg').showModal();
+ const tick=v=>$('bar').style.width=v*100+'%';let out=null,msg='';R.setPixelRatio(1);R.setSize(VW,VH,false);
+ try{const c=await videoCodec();if(c){try{out=await encode(c,tick)}catch(e){console.warn(e);if(!stop)out=await record(tick)}}else out=await record(tick)}catch(e){console.warn(e);msg='This browser cannot make video. Try an up-to-date Chrome or Safari.'}
+ goal=keep;settle(sim,keep);hist=null;busy=false;size();if(!stop)result(out,msg,total())};
+$('save').onclick=async()=>{if(!downloads||!blob)return;$('save').disabled=true;try{await downloads.save({filename:'print-drop.'+(blob.type.includes('mp4')?'mp4':'webm'),data:blob})}
+ catch(e){$('dp').textContent=e&&e.code==='host_unavailable'?'This app cannot save files. Open this page in your phone’s browser to save the video.':'It was not saved. You can try again.'}$('save').disabled=false};
+$('close').onclick=()=>$('dlg').close();$('dlg').onclose=()=>{stop=true;$('vid').pause()};
+
+/* ---------- 13. Start ---------- */
+function size(){if(busy&&prints.length)return;vw=stage.clientWidth||1;vh=stage.clientHeight||1;dockH=$('dock').offsetHeight;
+ if(rec){const top=vw<700?102:76,h=Math.max(120,Math.min(vh-(wide()?0:dockH)-top-10,(vw-32)*16/9));Object.assign(cv.style,{top:top+'px',height:h+'px',width:h*9/16+'px'});if(cv.width!==VW||cv.height!==VH){R.setPixelRatio(1);R.setSize(VW,VH,false)}return}
+ cv.style.cssText='';R.setPixelRatio(Math.min(maxPR,devicePixelRatio||1));R.setSize(vw,vh,false)}
+const ro=new ResizeObserver(size);ro.observe(stage);ro.observe($('dock'));
+const CAPS=['salt water','for mum','golden hour','floor 32','last light','so far away','hello june','the long way','no signal','quiet','we made it','northern'];
+(async()=>{let n=0;paintHead();
+ const ims=await Promise.all(CAPS.map(async(c,i)=>{const im=new Image();im.src='photos/'+String(i+1).padStart(2,'0')+'.jpg';try{await im.decode()}catch(e){return null}$('msg').textContent=`Loading photos ${++n} of ${CAPS.length}`;return im}));
+ if(document.fonts)await Promise.race([Promise.all(['100px "Reenie Beanie"','100px Anton','italic 500 100px "Playfair Display"'].map(f=>document.fonts.load(f))).catch(()=>{}),nap(2500)]);
+ ims.forEach((im,i)=>{if(im){const c=canvas(PX,PX);c.getContext('2d').drawImage(im,0,0,PX,PX);addPrint(c,CAPS[i])}});
+ if(!prints.length){$('msg').textContent='The sample photos did not load. Add your own to start.';const c=canvas(PX,PX),g=c.getContext('2d');g.fillStyle='#7d8f9a';g.fillRect(0,0,PX,PX);addPrint(c,'yours here')}
+ else $('msg').textContent='';
+ paintHead();refresh();busy=false;size();$('make').disabled=$('rec').disabled=false;if(!calm){from=3;morph=0;setPlay(true);t=-.9}else setPlay(false);setTimeout(()=>{if(dialAt&&!drag&&!scrub&&sim.idx<3){$('hint').style.right=innerWidth-Math.min(vw-12,dialAt.x*vw+4)+'px';$('hint').style.top=(dialAt.y+dialAt.l)*vh+16+'px';$('hint').classList.remove('off');setTimeout(hinted,6000)}},1800);
+ requestAnimationFrame(n=>{now0=n;loop(n)})})();
+window.printdrop={shot:(m,p,v=0)=>{setPlay(false);from=to=S.mode=m;morph=1;pos=goal=p;settle(sim,p);apply();busy=true;vw=stage.clientWidth;vh=stage.clientHeight;render(sim,0,vw,vh,padT(),padB(),1);sync()},sim,free:()=>busy=false,ready:()=>!busy};
+}
+}
+</script>
+</body>
+</html>
